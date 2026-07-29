@@ -35,14 +35,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
 
         // Setup Status Item in Menu Bar
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
         if let button = statusItem.button {
             if let symbolImage = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "Luminosità Tastiera") {
                 let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
-                button.image = symbolImage.withSymbolConfiguration(config)
+                let configuredImage = symbolImage.withSymbolConfiguration(config)
+                configuredImage?.isTemplate = true
+                button.image = configuredImage
+                button.imagePosition = .imageLeading
+                button.title = " KB"
             } else {
-                button.title = "⌨️"
+                button.title = "⌨︎ KB"
             }
 
             button.target = self
