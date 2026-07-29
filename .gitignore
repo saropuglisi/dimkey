@@ -1,0 +1,5 @@
+.DS_Store
+build/
+swift_cache/
+*.dSYM/
+DerivedData/
