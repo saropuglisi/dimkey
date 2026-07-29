@@ -14,14 +14,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Setup Popover
         let popover = NSPopover()
-        popover.contentSize = NSSize(width: 320, height: 340)
+        popover.contentSize = NSSize(width: 360, height: 500)
         popover.behavior = .transient
         popover.animates = true
         popover.contentViewController = NSHostingController(rootView: BrightnessView())
         self.popover = popover
 
         let mainWindow = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 320, height: 420),
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 500),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
