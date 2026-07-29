@@ -51,6 +51,7 @@ swiftc -module-cache-path "$CACHE_DIR" \
     -framework SwiftUI \
     -framework Foundation \
     -framework IOKit \
+    -framework ServiceManagement \
     -framework CoreBrightness \
     "$SRC_DIR/KeyboardEngine.swift" \
     "$SRC_DIR/BrightnessView.swift" \

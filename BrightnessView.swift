@@ -1,9 +1,12 @@
 import SwiftUI
 import AppKit
+import ServiceManagement
 
 struct BrightnessView: View {
     @State private var brightnessPercent = 0.5
     @State private var isAutoBrightnessOn = false
+    @State private var launchAtLogin = false
+    @State private var launchAtLoginError: String?
 
     private let accent = Color(red: 0.20, green: 0.72, blue: 1.0)
     private let ultraDimLevels = Array(1...10).map { Double($0) / 10.0 }
@@ -276,6 +279,18 @@ struct BrightnessView: View {
             }
             .toggleStyle(.checkbox)
 
+            Toggle(
+                isOn: Binding(
+                    get: { launchAtLogin },
+                    set: updateLaunchAtLogin
+                )
+            ) {
+                Label("Launch at Login", systemImage: "arrow.clockwise.circle")
+                    .font(.system(size: 10.5, weight: .medium))
+            }
+            .toggleStyle(.checkbox)
+            .help(launchAtLoginError ?? "Open DimKey automatically when you log in")
+
             Spacer()
 
             Button {
@@ -384,6 +399,26 @@ struct BrightnessView: View {
         let rawPercent = Double(KeyboardEngine.shared.getBrightness() * 100)
         brightnessPercent = (rawPercent * 10).rounded() / 10
         isAutoBrightnessOn = KeyboardEngine.shared.isAutoBrightnessEnabled()
+        refreshLaunchAtLogin()
+    }
+
+    private func refreshLaunchAtLogin() {
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    private func updateLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            launchAtLoginError = nil
+        } catch {
+            launchAtLoginError = error.localizedDescription
+        }
+
+        refreshLaunchAtLogin()
     }
 }
 

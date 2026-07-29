@@ -40,6 +40,7 @@ be almost imperceptible while remaining usable.
 - Full control of the standard 1.1%–100% range
 - Fine 0.1% adjustments
 - Native SwiftUI interface and menu bar control
+- Optional launch at login using the native macOS service
 - Live PWM feedback with adaptive stabilization
 - Light and dark mode support
 - No kernel extension
