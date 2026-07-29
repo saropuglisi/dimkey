@@ -26,7 +26,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        mainWindow.title = "Keyboard Dimmer"
+        mainWindow.title = "DimKey"
         mainWindow.contentViewController = NSHostingController(rootView: BrightnessView())
         mainWindow.center()
         mainWindow.isReleasedWhenClosed = false
@@ -40,10 +40,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if let button = statusItem.button {
             if let symbolImage = NSImage(
                 systemSymbolName: "keyboard.badge.ellipsis",
-                accessibilityDescription: "Keyboard Dimmer"
+                accessibilityDescription: "DimKey"
             ) ?? NSImage(
                 systemSymbolName: "keyboard",
-                accessibilityDescription: "Keyboard Dimmer"
+                accessibilityDescription: "DimKey"
             ) {
                 let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
                 let configuredImage = symbolImage.withSymbolConfiguration(config)
@@ -60,7 +60,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
-        print("[KbBrightnessBar] App launched successfully in Menu Bar!")
+        print("[DimKey] App launched successfully in the menu bar")
     }
 
     @objc func togglePopover(_ sender: AnyObject?) {

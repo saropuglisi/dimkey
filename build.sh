@@ -3,7 +3,7 @@ set -e
 
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 BUILD_DIR="$SRC_DIR/build"
-APP_NAME="KbBrightnessBar.app"
+APP_NAME="DimKey.app"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME"
 CACHE_DIR="$SRC_DIR/swift_cache"
 
@@ -20,13 +20,13 @@ cat << 'EOF' > "$APP_BUNDLE/Contents/Info.plist"
 <plist version="1.0">
 <dict>
     <key>CFBundleExecutable</key>
-    <string>KbBrightnessBar</string>
+    <string>DimKey</string>
     <key>CFBundleIdentifier</key>
-    <string>community.MacKeyboardBrightness</string>
+    <string>io.github.saropuglisi.dimkey</string>
     <key>CFBundleName</key>
-    <string>Keyboard Dimmer</string>
+    <string>DimKey</string>
     <key>CFBundleDisplayName</key>
-    <string>Keyboard Dimmer</string>
+    <string>DimKey</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundlePackageType</key>
@@ -56,6 +56,6 @@ swiftc -module-cache-path "$CACHE_DIR" \
     "$SRC_DIR/BrightnessView.swift" \
     "$SRC_DIR/AppDelegate.swift" \
     "$SRC_DIR/main.swift" \
-    -o "$APP_BUNDLE/Contents/MacOS/KbBrightnessBar"
+    -o "$APP_BUNDLE/Contents/MacOS/DimKey"
 
 echo "==> Build successful! App available at: $APP_BUNDLE"

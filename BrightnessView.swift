@@ -62,7 +62,7 @@ struct BrightnessView: View {
             .frame(width: 36, height: 36)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text("Keyboard Dimmer")
+                Text("DimKey")
                     .font(.system(size: 14, weight: .semibold))
 
                 Text("Precision backlight control")
@@ -287,7 +287,7 @@ struct BrightnessView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .help("Quit Keyboard Dimmer")
+            .help("Quit DimKey")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
