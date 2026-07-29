@@ -7,12 +7,12 @@ struct BrightnessView: View {
 
     // Quick presets
     let presets: [(name: String, icon: String, value: Double)] = [
-        ("Minimo 0.1%", "moon.stars.fill", 0.1),
-        ("Micro 0.5%", "moon.fill", 0.5),
-        ("Soffusa 1.0%", "lamp.table.fill", 1.0),
-        ("Notte 3.0%", "lightbulb.fill", 3.0),
+        ("Deepest 0.1%", "moon.stars.fill", 0.1),
+        ("Ultra Dim 0.5%", "moon.fill", 0.5),
+        ("Soft 1.0%", "lamp.table.fill", 1.0),
+        ("Night 3.0%", "lightbulb.fill", 3.0),
         ("Eco 10.0%", "sun.min.fill", 10.0),
-        ("Spento 0%", "power", 0.0)
+        ("Off 0%", "power", 0.0)
     ]
 
     var body: some View {
@@ -23,7 +23,7 @@ struct BrightnessView: View {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundColor(.blue)
 
-                Text("Luminosità Tastiera")
+                Text("Keyboard Dimmer")
                     .font(.system(size: 13, weight: .semibold))
 
                 Spacer()
@@ -67,7 +67,7 @@ struct BrightnessView: View {
                         .font(.system(size: 9))
                         .foregroundColor(.secondary)
                     Spacer()
-                    Text("Minimo Vero (0.1% - 1.0%)")
+                    Text("True Sub-Minimum (0.1%–1.0%)")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundColor(.blue)
                     Spacer()
@@ -118,7 +118,7 @@ struct BrightnessView: View {
 
             // Presets
             VStack(alignment: .leading, spacing: 6) {
-                Text("PRESET MINIMO VERO")
+                Text("SUB-MINIMUM PRESETS")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundColor(.secondary)
 
@@ -161,7 +161,7 @@ struct BrightnessView: View {
                         }
                     }
                 )) {
-                    Text("Auto-Luminosità macOS")
+                    Text("macOS Auto Brightness")
                         .font(.system(size: 10))
                 }
                 .toggleStyle(.checkbox)
@@ -171,7 +171,7 @@ struct BrightnessView: View {
                 Button(action: {
                     NSApplication.shared.terminate(nil)
                 }) {
-                    Text("Esci")
+                    Text("Quit")
                         .font(.system(size: 10))
                         .foregroundColor(.secondary)
                 }
@@ -187,7 +187,7 @@ struct BrightnessView: View {
 
     private var formattedPercentage: String {
         if brightnessPercent == 0 {
-            return "0.0% (Spento)"
+            return "0.0% (Off)"
         } else if brightnessPercent < 10.0 {
             return String(format: "%.1f%%", brightnessPercent)
         } else {

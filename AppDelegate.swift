@@ -26,7 +26,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        mainWindow.title = "Luminosità Tastiera"
+        mainWindow.title = "Keyboard Dimmer"
         mainWindow.contentViewController = NSHostingController(rootView: BrightnessView())
         mainWindow.center()
         mainWindow.isReleasedWhenClosed = false
@@ -38,15 +38,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
         if let button = statusItem.button {
-            if let symbolImage = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "Luminosità Tastiera") {
+            if let symbolImage = NSImage(
+                systemSymbolName: "keyboard.badge.ellipsis",
+                accessibilityDescription: "Keyboard Dimmer"
+            ) ?? NSImage(
+                systemSymbolName: "keyboard",
+                accessibilityDescription: "Keyboard Dimmer"
+            ) {
                 let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
                 let configuredImage = symbolImage.withSymbolConfiguration(config)
                 configuredImage?.isTemplate = true
                 button.image = configuredImage
                 button.imagePosition = .imageLeading
-                button.title = " KB"
+                button.title = " Dim"
             } else {
-                button.title = "⌨︎ KB"
+                button.title = "⌨︎ Dim"
             }
 
             button.target = self

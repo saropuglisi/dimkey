@@ -61,7 +61,7 @@ a property of the technique rather than a display animation.
 - Sleep, wake, power changes, or macOS brightness keys may override the state.
 - The software is experimental and provided without warranty.
 
-To return control to macOS, enable **Auto-Luminosità macOS** or quit the app and
+To return control to macOS, enable **macOS Auto Brightness** or quit the app and
 adjust keyboard brightness using the system controls.
 
 ## Contributing

@@ -24,7 +24,11 @@ cat << 'EOF' > "$APP_BUNDLE/Contents/Info.plist"
     <key>CFBundleIdentifier</key>
     <string>community.MacKeyboardBrightness</string>
     <key>CFBundleName</key>
-    <string>KbBrightnessBar</string>
+    <string>Keyboard Dimmer</string>
+    <key>CFBundleDisplayName</key>
+    <string>Keyboard Dimmer</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -36,6 +40,8 @@ cat << 'EOF' > "$APP_BUNDLE/Contents/Info.plist"
 </dict>
 </plist>
 EOF
+
+cp "$SRC_DIR/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 
 echo "==> Compiling Swift sources..."
 swiftc -module-cache-path "$CACHE_DIR" \
