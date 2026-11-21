@@ -6,18 +6,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
     private var mainWindow: NSWindow?
-    private var eventMonitor: Any?
+    private let controls = BrightnessControls()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Keep a normal test window visible in the Dock and Mission Control.
+        // Keep the window accessible from the Dock if the menu bar item is hidden.
         NSApp.setActivationPolicy(.regular)
+        configureMainMenu()
 
         // Setup Popover
         let popover = NSPopover()
         popover.contentSize = NSSize(width: 360, height: 500)
         popover.behavior = .transient
         popover.animates = true
-        popover.contentViewController = NSHostingController(rootView: BrightnessView())
+        popover.contentViewController = NSHostingController(rootView: BrightnessView(controls: controls))
         self.popover = popover
 
         let mainWindow = NSWindow(
@@ -27,7 +28,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             defer: false
         )
         mainWindow.title = "DimKey"
-        mainWindow.contentViewController = NSHostingController(rootView: BrightnessView())
+        mainWindow.contentViewController = NSHostingController(rootView: BrightnessView(controls: controls))
         mainWindow.center()
         mainWindow.isReleasedWhenClosed = false
         mainWindow.makeKeyAndOrderFront(nil)
@@ -55,19 +56,39 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 button.title = "⌨︎ Dim"
             }
 
+            button.setAccessibilityLabel("DimKey")
             button.target = self
             button.action = #selector(togglePopover(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
+    }
 
-        print("[DimKey] App launched successfully in the menu bar")
+    private func configureMainMenu() {
+        let mainMenu = NSMenu()
+        let appItem = NSMenuItem()
+        mainMenu.addItem(appItem)
+
+        let appMenu = NSMenu(title: "DimKey")
+        appMenu.addItem(withTitle: "About DimKey", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quit DimKey", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+
+        let windowItem = NSMenuItem()
+        mainMenu.addItem(windowItem)
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowItem.submenu = windowMenu
+
+        NSApp.mainMenu = mainMenu
+        NSApp.windowsMenu = windowMenu
     }
 
     @objc func togglePopover(_ sender: AnyObject?) {
         guard let button = statusItem.button else { return }
 
         if popover.isShown {
-            closePopover(sender)
+            popover.performClose(sender)
         } else {
             showPopover(button)
         }
@@ -76,19 +97,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private func showPopover(_ button: NSStatusBarButton) {
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
-
-        eventMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            self?.closePopover(event)
-        }
     }
 
-    private func closePopover(_ sender: Any?) {
-        if popover.isShown {
-            popover.performClose(sender)
-            if let monitor = eventMonitor {
-                NSEvent.removeMonitor(monitor)
-                eventMonitor = nil
-            }
-        }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        mainWindow?.makeKeyAndOrderFront(nil)
+        return true
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        controls.refresh()
+    }
+
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        controls.refresh()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        KeyboardEngine.shared.stop()
     }
 }

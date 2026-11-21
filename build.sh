@@ -1,11 +1,22 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 BUILD_DIR="$SRC_DIR/build"
 APP_NAME="DimKey.app"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME"
 CACHE_DIR="$SRC_DIR/swift_cache"
+SIGN_IDENTITY="${DIMKEY_SIGN_IDENTITY:--}"
+
+if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
+    echo "Build DimKey from a native Apple Silicon macOS terminal." >&2
+    exit 1
+fi
+
+if ! xcrun --find swiftc >/dev/null 2>&1; then
+    echo "Install the Xcode Command Line Tools with xcode-select --install." >&2
+    exit 1
+fi
 
 echo "==> Creating build directory..."
 mkdir -p "$BUILD_DIR"
@@ -33,6 +44,10 @@ cat << 'EOF' > "$APP_BUNDLE/Contents/Info.plist"
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
     <string>1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
     <key>LSUIElement</key>
     <false/>
     <key>NSHighResolutionCapable</key>
@@ -44,19 +59,26 @@ EOF
 cp "$SRC_DIR/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 
 echo "==> Compiling Swift sources..."
-swiftc -module-cache-path "$CACHE_DIR" \
+xcrun swiftc -target arm64-apple-macos14.0 -module-cache-path "$CACHE_DIR" \
     -O \
-    -F /System/Library/PrivateFrameworks \
     -framework AppKit \
     -framework SwiftUI \
     -framework Foundation \
     -framework IOKit \
     -framework ServiceManagement \
-    -framework CoreBrightness \
     "$SRC_DIR/KeyboardEngine.swift" \
     "$SRC_DIR/BrightnessView.swift" \
     "$SRC_DIR/AppDelegate.swift" \
     "$SRC_DIR/main.swift" \
     -o "$APP_BUNDLE/Contents/MacOS/DimKey"
+
+echo "==> Signing and verifying the app bundle..."
+if [[ "$SIGN_IDENTITY" == "-" ]]; then
+    codesign --force --sign - "$APP_BUNDLE"
+else
+    codesign --force --sign "$SIGN_IDENTITY" --options runtime --timestamp "$APP_BUNDLE"
+fi
+codesign --verify --strict "$APP_BUNDLE"
+plutil -lint "$APP_BUNDLE/Contents/Info.plist"
 
 echo "==> Build successful! App available at: $APP_BUNDLE"

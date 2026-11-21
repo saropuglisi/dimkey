@@ -1,0 +1,25 @@
+name: Backlight or compatibility issue
+description: Report a problem with DimKey on your Mac
+body:
+  - type: input
+    id: hardware
+    attributes:
+      label: Mac model
+      description: Use the model name or model identifier from System Information. Omit the serial number.
+      placeholder: MacBook Pro (14-inch, Nov 2023)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: macOS and DimKey versions
+      description: Include the commit if you built DimKey from source.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Steps and observed behavior
+      description: Include the selected brightness level, the Auto Brightness setting, and the result you expected.
+    validations:
+      required: true

@@ -1,0 +1,26 @@
+name: macOS build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build and verify the app bundle
+        run: |
+          bash -n build.sh
+          ./build.sh
+          binary=build/DimKey.app/Contents/MacOS/DimKey
+          test "$(lipo -archs "$binary")" = arm64
+          xcrun vtool -show-build "$binary" | grep -E '^[[:space:]]*minos 14\.0$'

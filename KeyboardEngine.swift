@@ -1,17 +1,18 @@
 import Foundation
-import AppKit
 import IOKit
-import IOKit.hid
+import Darwin
 
 final class KeyboardEngine {
     static let shared = KeyboardEngine()
 
     private var clientInstance: NSObject?
     private var keyboardIDs: [UInt64] = []
-    private var hidManager: IOHIDManager?
-    private var hidDevice: IOHIDDevice?
     private var pwmService: io_service_t = 0
-    private var lastRequestedBrightness: Float?
+    private var ultraDimBrightness: Float?
+    private var idleDimmingSuspended = false
+
+    var onUltraDimFailure: (() -> Void)?
+
     private var precisionTimer: DispatchSourceTimer?
     private var reversalWorkItem: DispatchWorkItem?
     private var controllerGeneration: UInt64 = 0
@@ -36,17 +37,45 @@ final class KeyboardEngine {
     private let minimumUpDuration = 0.15
     private let maximumUpDuration = 0.68
 
-    private let hidMaximumRaw: UInt32 = 14_660
-
     private enum HoldDirection {
         case up
         case down
     }
 
+    var isLidClosed: Bool {
+        let power = IOServiceGetMatchingService(
+            kIOMainPortDefault,
+            IOServiceMatching("IOPMrootDomain")
+        )
+        guard power != 0 else { return false }
+        defer { IOObjectRelease(power) }
+
+        let value = IORegistryEntryCreateCFProperty(
+            power, "AppleClamshellState" as CFString, kCFAllocatorDefault, 0
+        )?.takeRetainedValue() as? NSNumber
+        return value?.boolValue == true
+    }
+
+    var canControlBrightness: Bool {
+        guard let client = clientInstance, !keyboardIDs.isEmpty else { return false }
+        return client.responds(to: getBrightnessSel)
+            && (client.responds(to: setBrightnessFadeSel) || client.responds(to: setBrightnessSel))
+    }
+
+    var canUseUltraDim: Bool {
+        canControlBrightness
+            && clientInstance?.responds(to: setBrightnessFadeSel) == true
+            && readHighPeriod() != nil
+    }
+
+    var canControlAutoBrightness: Bool {
+        guard let client = clientInstance, !keyboardIDs.isEmpty else { return false }
+        return client.responds(to: isAutoSel) && client.responds(to: enableAutoSel)
+    }
+
     init() {
-        setupClient()
-        setupHIDDevice()
         setupPWMService()
+        setupClient()
     }
 
     deinit {
@@ -54,55 +83,26 @@ final class KeyboardEngine {
         if pwmService != 0 {
             IOObjectRelease(pwmService)
         }
-        if let device = hidDevice {
-            IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone))
-        }
-        if let manager = hidManager {
-            IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-        }
     }
 
     private func setupClient() {
-        guard let bundle = Bundle(path: "/System/Library/PrivateFrameworks/CoreBrightness.framework"),
-              bundle.load() else {
-            print("[KeyboardEngine] Could not load CoreBrightness.framework")
+        let framework = "/System/Library/PrivateFrameworks/CoreBrightness.framework/Versions/A/CoreBrightness"
+        // Keep CoreBrightness loaded for the life of the process.
+        guard dlopen(framework, RTLD_LAZY | RTLD_LOCAL) != nil,
+              let clientClass = NSClassFromString("KeyboardBrightnessClient") as? NSObject.Type else {
             return
         }
 
-        guard let kbcClass = NSClassFromString("KeyboardBrightnessClient") as? NSObject.Type else {
-            print("[KeyboardEngine] KeyboardBrightnessClient class not found")
-            return
+        let client = clientClass.init()
+        clientInstance = client
+        if client.responds(to: copyIDsSel),
+           let ids = client.perform(copyIDsSel)?.takeRetainedValue() as? [NSNumber] {
+            keyboardIDs = ids.map { $0.uint64Value }
         }
 
-        let client = kbcClass.init()
-        self.clientInstance = client
-        refreshKeyboardIDs()
-    }
-
-    private func setupHIDDevice() {
-        let manager = IOHIDManagerCreate(
-            kCFAllocatorDefault,
-            IOOptionBits(kIOHIDOptionsTypeNone)
-        )
-        let matching: [String: Any] = [
-            kIOHIDVendorIDKey as String: 0x05ac,
-            kIOHIDPrimaryUsagePageKey as String: 0xff00,
-            kIOHIDPrimaryUsageKey as String: 0x0f
-        ]
-
-        IOHIDManagerSetDeviceMatching(manager, matching as CFDictionary)
-        guard IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess,
-              let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice>,
-              let device = devices.first,
-              IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
-            IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
-            print("[KeyboardEngine] Direct HID keyboard-backlight device unavailable; using CoreBrightness fallback")
-            return
+        if keyboardIDs.isEmpty, pwmService != 0 {
+            keyboardIDs = [1, 0]
         }
-
-        hidManager = manager
-        hidDevice = device
-        print("[KeyboardEngine] Direct HID keyboard-backlight control enabled")
     }
 
     private func setupPWMService() {
@@ -110,49 +110,42 @@ final class KeyboardEngine {
             kIOMainPortDefault,
             IOServiceNameMatching("kbd-backlight")
         )
-
-        if pwmService == 0 {
-            print("[KeyboardEngine] kbd-backlight PWM telemetry unavailable")
-        } else {
-            print("[KeyboardEngine] kbd-backlight PWM telemetry enabled")
-        }
     }
 
-    func refreshKeyboardIDs() {
-        guard let client = clientInstance else { return }
-        if client.responds(to: copyIDsSel) {
-            if let idsUnmanaged = client.perform(copyIDsSel)?.takeUnretainedValue() as? [NSNumber] {
-                self.keyboardIDs = idsUnmanaged.map { $0.uint64Value }
-                print("[KeyboardEngine] Found Keyboard IDs: \(self.keyboardIDs)")
-            }
-        }
-        if keyboardIDs.isEmpty {
-            keyboardIDs = [1, 0]
-        }
-    }
-
-    // Disable macOS automatic ambient backlight override so fine manual values persist
-    func setAutoBrightnessEnabled(_ enabled: Bool) {
-        guard let client = clientInstance else { return }
+    @discardableResult
+    func setAutoBrightnessEnabled(_ enabled: Bool) -> Bool {
+        guard canControlAutoBrightness, let client = clientInstance else { return false }
         typealias SetAutoFunc = @convention(c) (AnyObject, Selector, Bool, UInt64) -> Bool
-        typealias SuspendIdleFunc = @convention(c) (AnyObject, Selector, Bool, UInt64) -> Bool
-
-        for kbID in keyboardIDs {
-            if client.responds(to: enableAutoSel) {
-                let methodIMP = client.method(for: enableAutoSel)
-                let fn = unsafeBitCast(methodIMP, to: SetAutoFunc.self)
-                _ = fn(client, enableAutoSel, enabled, kbID)
-            }
-            if client.responds(to: suspendIdleSel) {
-                let methodIMP = client.method(for: suspendIdleSel)
-                let fn = unsafeBitCast(methodIMP, to: SuspendIdleFunc.self)
-                _ = fn(client, suspendIdleSel, !enabled, kbID)
-            }
+        let setAuto = unsafeBitCast(client.method(for: enableAutoSel), to: SetAutoFunc.self)
+        for id in keyboardIDs {
+            _ = setAuto(client, enableAutoSel, enabled, id)
         }
 
+        guard isAutoBrightnessEnabled() == enabled else { return false }
         if enabled {
-            cancelSubminimumController()
-            lastRequestedBrightness = nil
+            stop()
+        }
+        return true
+    }
+
+    func stop() {
+        cancelSubminimumController()
+        setIdleDimmingSuspended(false)
+    }
+
+    private func setIdleDimmingSuspended(_ suspended: Bool) {
+        guard suspended != idleDimmingSuspended,
+              let client = clientInstance, client.responds(to: suspendIdleSel) else { return }
+        typealias SuspendIdleFunc = @convention(c) (AnyObject, Selector, Bool, UInt64) -> Bool
+        let suspend = unsafeBitCast(client.method(for: suspendIdleSel), to: SuspendIdleFunc.self)
+        var changed = false
+        for id in keyboardIDs {
+            if suspend(client, suspendIdleSel, suspended, id) {
+                changed = true
+            }
+        }
+        if changed {
+            idleDimmingSuspended = suspended
         }
     }
 
@@ -172,8 +165,8 @@ final class KeyboardEngine {
 
     // Get current brightness (returns 0.0 ... 1.0)
     func getBrightness() -> Float {
-        if let lastRequestedBrightness {
-            return lastRequestedBrightness
+        if let ultraDimBrightness {
+            return ultraDimBrightness
         }
 
         guard let client = clientInstance else { return 0.0 }
@@ -192,47 +185,22 @@ final class KeyboardEngine {
         return 0.0
     }
 
-    // Set brightness (level between 0.0000 and 1.0000)
     @discardableResult
-    func setBrightness(_ level: Float, disableAuto: Bool = true) -> Bool {
-        guard clientInstance != nil else { return false }
+    func setBrightness(_ level: Float) -> Bool {
+        guard canControlBrightness, !isLidClosed, level.isFinite else { return false }
 
-        if disableAuto {
-            setAutoBrightnessEnabled(false)
-        }
+        let clampedLevel = max(0, min(1, level))
+        let isUltraDim = clampedLevel > 0 && clampedLevel <= 0.01
+        guard !isUltraDim || canUseUltraDim else { return false }
+        guard !isAutoBrightnessEnabled() || setAutoBrightnessEnabled(false) else { return false }
 
-        let clampedLevel = max(0.0, min(1.0, level))
-
-        // Static values below the macOS minimum are clamped by the firmware.
-        // For 0.1%...1.0%, hold a real intermediate PWM step inside the
-        // hardware fade between off and the macOS minimum.
-        if clampedLevel > 0, clampedLevel <= 0.01, pwmService != 0 {
+        if isUltraDim {
             let step = max(1, min(10, Int((clampedLevel * 1_000).rounded())))
-            lastRequestedBrightness = Float(step) / 1_000
-            startSubminimumController(step: step)
-            return true
+            return startSubminimumController(step: step)
         }
 
-        cancelSubminimumController()
-
-        let coreBrightnessSuccess: Bool
-        if clampedLevel <= 0 {
-            // Prime the minimum before switching off. This leaves the PWM
-            // controller in the same known state used by the sub-minimum path.
-            _ = setCoreBrightness(macOSMinimum, fadeSpeed: levelChangeFadeSpeed)
-            coreBrightnessSuccess = setCoreBrightness(0, fadeSpeed: levelChangeFadeSpeed)
-        } else {
-            coreBrightnessSuccess = setCoreBrightness(
-                clampedLevel,
-                fadeSpeed: levelChangeFadeSpeed
-            )
-        }
-
-        if coreBrightnessSuccess {
-            lastRequestedBrightness = clampedLevel
-        }
-
-        return coreBrightnessSuccess
+        stop()
+        return setCoreBrightness(clampedLevel, fadeSpeed: levelChangeFadeSpeed)
     }
 
     @discardableResult
@@ -253,8 +221,10 @@ final class KeyboardEngine {
                 )
                 if fn(client, setBrightnessFadeSel, level, fadeSpeed, true, kbID) {
                     success = true
+                    continue
                 }
-            } else if client.responds(to: setBrightnessSel) {
+            }
+            if fadeSpeed == levelChangeFadeSpeed, client.responds(to: setBrightnessSel) {
                 let fn = unsafeBitCast(
                     client.method(for: setBrightnessSel),
                     to: SetBrightnessFunc.self
@@ -265,58 +235,66 @@ final class KeyboardEngine {
             }
         }
 
-        print(String(
-            format: "[KeyboardEngine] CoreBrightness %.5f fade=%d success=%@",
-            level,
-            fadeSpeed,
-            String(success)
-        ))
         return success
     }
 
-    private func startSubminimumController(step: Int) {
+    private func startSubminimumController(step: Int) -> Bool {
         cancelSubminimumController()
-        controllerGeneration &+= 1
         let generation = controllerGeneration
 
         targetPWM = step + 2
         adaptiveUpDuration = baseUpDuration
         holdDirection = .down
+        setIdleDimmingSuspended(true)
 
-        // Reset the firmware's transition state before entering the hidden PWM
-        // range.
-        _ = setCoreBrightness(macOSMinimum, fadeSpeed: levelChangeFadeSpeed)
-        _ = setCoreBrightness(0, fadeSpeed: levelChangeFadeSpeed)
+        // Reset the firmware's transition before entering the hidden PWM range.
+        guard setCoreBrightness(macOSMinimum, fadeSpeed: levelChangeFadeSpeed),
+              setCoreBrightness(0, fadeSpeed: levelChangeFadeSpeed) else {
+            stop()
+            return false
+        }
 
-        print("[KeyboardEngine] Sub-minimum step \(step), target PWM \(targetPWM)")
+        ultraDimBrightness = Float(step) / 1_000
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             guard let self, self.controllerGeneration == generation else { return }
             self.beginPrecisionTransition(generation: generation)
         }
+        return true
+    }
+
+    private func failUltraDim() {
+        stop()
+        onUltraDimFailure?()
     }
 
     private func beginPrecisionTransition(generation: UInt64) {
         guard controllerGeneration == generation else { return }
 
-        _ = setCoreBrightness(macOSMinimum, fadeSpeed: transitionFadeSpeed)
+        guard setCoreBrightness(macOSMinimum, fadeSpeed: transitionFadeSpeed) else {
+            failUltraDim()
+            return
+        }
 
+        let timeout = DispatchTime.now() + 3
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now() + 0.05, repeating: 0.05)
-        timer.setEventHandler { [weak self, weak timer] in
-            guard let self,
-                  self.controllerGeneration == generation else {
-                timer?.cancel()
+        timer.setEventHandler { [weak self] in
+            guard let self, self.controllerGeneration == generation else { return }
+
+            guard let highPeriod = self.readHighPeriod(), highPeriod >= self.targetPWM else {
+                if DispatchTime.now() >= timeout {
+                    self.failUltraDim()
+                }
                 return
             }
 
-            guard let highPeriod = self.readHighPeriod() else { return }
-            print("[KeyboardEngine] Precision PWM \(highPeriod)/\(self.targetPWM)")
-            guard highPeriod >= self.targetPWM else { return }
-
-            timer?.cancel()
+            self.precisionTimer?.cancel()
             self.precisionTimer = nil
             self.adaptiveUpDuration = self.baseUpDuration
-            _ = self.setCoreBrightness(0, fadeSpeed: self.holdFadeSpeed)
+            guard self.setCoreBrightness(0, fadeSpeed: self.holdFadeSpeed) else {
+                self.failUltraDim()
+                return
+            }
             self.holdDirection = .down
             self.scheduleReversal(generation: generation)
         }
@@ -336,14 +314,18 @@ final class KeyboardEngine {
 
             switch self.holdDirection {
             case .down:
-                self.correctUpDurationFromPWM()
-                _ = self.setCoreBrightness(
-                    self.macOSMinimum,
-                    fadeSpeed: self.holdFadeSpeed
-                )
+                guard !self.isLidClosed, let highPeriod = self.readHighPeriod(),
+                      self.setCoreBrightness(self.macOSMinimum, fadeSpeed: self.holdFadeSpeed) else {
+                    self.failUltraDim()
+                    return
+                }
+                self.correctUpDuration(from: highPeriod)
                 self.holdDirection = .up
             case .up:
-                _ = self.setCoreBrightness(0, fadeSpeed: self.holdFadeSpeed)
+                guard self.setCoreBrightness(0, fadeSpeed: self.holdFadeSpeed) else {
+                    self.failUltraDim()
+                    return
+                }
                 self.holdDirection = .down
             }
 
@@ -354,8 +336,7 @@ final class KeyboardEngine {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
     }
 
-    private func correctUpDurationFromPWM() {
-        guard let highPeriod = readHighPeriod() else { return }
+    private func correctUpDuration(from highPeriod: Int) {
         let delta = highPeriod - targetPWM
 
         if delta > 0 {
@@ -369,13 +350,6 @@ final class KeyboardEngine {
                 adaptiveUpDuration + Double(-delta) * 0.06
             )
         }
-
-        print(String(
-            format: "[KeyboardEngine] Hold PWM %d/%d, up %.3fs",
-            highPeriod,
-            targetPWM,
-            adaptiveUpDuration
-        ))
     }
 
     private func readHighPeriod() -> Int? {
@@ -393,59 +367,11 @@ final class KeyboardEngine {
 
     private func cancelSubminimumController() {
         controllerGeneration &+= 1
+        ultraDimBrightness = nil
         precisionTimer?.setEventHandler {}
         precisionTimer?.cancel()
         precisionTimer = nil
         reversalWorkItem?.cancel()
         reversalWorkItem = nil
-    }
-
-    // Kept as a diagnostic fallback for machines without kbd-backlight
-    // telemetry. Static HID values are not used for the sub-minimum controller.
-    private func setDirectHIDBrightness(_ level: Float) -> Bool {
-        guard let device = hidDevice else { return false }
-
-        let rawLevel: UInt32
-        if level <= 0 {
-            rawLevel = 0
-        } else {
-            // Do not clamp to the descriptor's declared minimum (100).
-            // Examples: 0.1% -> 15, 0.5% -> 73, 1.0% -> 147.
-            rawLevel = max(
-                1,
-                UInt32((min(1, level) * Float(hidMaximumRaw)).rounded())
-            )
-        }
-
-        // Apple requires the report ID both as an argument and as byte 0.
-        // Bytes 1...8 contain two little-endian UInt32 fields:
-        // target luminance and transition duration (0 = immediate).
-        var report = [UInt8](repeating: 0, count: 9)
-        report[0] = 1
-        withUnsafeBytes(of: rawLevel.littleEndian) {
-            report.replaceSubrange(1..<5, with: $0)
-        }
-
-        let result = report.withUnsafeMutableBytes { bytes in
-            IOHIDDeviceSetReport(
-                device,
-                kIOHIDReportTypeFeature,
-                1,
-                bytes.baseAddress!.assumingMemoryBound(to: UInt8.self),
-                bytes.count
-            )
-        }
-
-        if result != kIOReturnSuccess {
-            print(String(format: "[KeyboardEngine] HID report failed: 0x%08x", result))
-            return false
-        }
-
-        print(String(
-            format: "[KeyboardEngine] HID brightness %.4f -> raw %u",
-            level,
-            rawLevel
-        ))
-        return true
     }
 }

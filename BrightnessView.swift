@@ -3,10 +3,9 @@ import AppKit
 import ServiceManagement
 
 struct BrightnessView: View {
-    @State private var brightnessPercent = 0.5
-    @State private var isAutoBrightnessOn = false
-    @State private var launchAtLogin = false
-    @State private var launchAtLoginError: String?
+    @ObservedObject var controls: BrightnessControls
+
+    private var brightnessPercent: Double { controls.brightnessPercent }
 
     private let accent = Color(red: 0.20, green: 0.72, blue: 1.0)
     private let ultraDimLevels = Array(1...10).map { Double($0) / 10.0 }
@@ -22,24 +21,35 @@ struct BrightnessView: View {
             header
             Divider().opacity(0.55)
 
+            if let message = controls.brightnessError ?? controls.availabilityMessage {
+                Text(message)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 8)
+                    .accessibilityAddTraits(.updatesFrequently)
+            }
+
             ScrollView {
-                VStack(spacing: 18) {
-                    brightnessHero
+                VStack(spacing: 13) {
+                    if controls.canControlBrightness {
+                        brightnessHero
+                    }
                     brightnessSlider
                     ultraDimSection
                     standardSection
                 }
                 .padding(.horizontal, 18)
-                .padding(.vertical, 16)
+                .padding(.vertical, 12)
             }
-            .scrollIndicators(.hidden)
 
             Divider().opacity(0.55)
             footer
         }
         .frame(width: 360, height: 500)
         .background(.ultraThinMaterial)
-        .onAppear(perform: readCurrentHardware)
+        .onAppear(perform: controls.refresh)
     }
 
     private var header: some View {
@@ -63,13 +73,14 @@ struct BrightnessView: View {
                     .shadow(color: accent.opacity(0.55), radius: 5)
             }
             .frame(width: 36, height: 36)
+            .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("DimKey")
                     .font(.system(size: 14, weight: .semibold))
 
-                Text("Precision backlight control")
-                    .font(.system(size: 10.5))
+                Text("Keyboard backlight")
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
 
@@ -84,42 +95,35 @@ struct BrightnessView: View {
     private var statusBadge: some View {
         HStack(spacing: 5) {
             Circle()
-                .fill(statusColor)
+                .fill(Color.secondary)
                 .frame(width: 6, height: 6)
-                .shadow(color: statusColor.opacity(0.8), radius: 3)
 
             Text(statusLabel)
                 .font(.system(size: 9, weight: .bold))
                 .tracking(0.5)
         }
-        .foregroundStyle(statusColor)
+        .foregroundStyle(.secondary)
         .padding(.horizontal, 9)
         .padding(.vertical, 5)
         .background(
             Capsule()
-                .fill(statusColor.opacity(0.11))
+                .fill(Color.primary.opacity(0.06))
                 .overlay(
                     Capsule()
-                        .stroke(statusColor.opacity(0.20), lineWidth: 0.5)
+                        .stroke(Color.primary.opacity(0.09), lineWidth: 0.5)
                 )
         )
     }
 
     private var brightnessHero: some View {
         VStack(spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(displayValue)
-                    .font(.system(size: 45, weight: .light, design: .rounded))
-                    .monospacedDigit()
-
-                Text("%")
-                    .font(.system(size: 18, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
-            }
+            Text(percentLabel(brightnessPercent))
+                .font(.system(size: 45, weight: .light, design: .rounded))
+                .monospacedDigit()
 
             Text(levelDescription)
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(brightnessPercent <= 1 && brightnessPercent > 0 ? accent : .secondary)
+                .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 4)
@@ -131,62 +135,74 @@ struct BrightnessView: View {
                 Image(systemName: "moon.fill")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
 
                 Slider(
                     value: Binding(
                         get: { percentToSlider(brightnessPercent) },
                         set: { sliderValue in
                             let percent = sliderToPercent(sliderValue)
-                            brightnessPercent = percent
-                            updateHardware(percent)
+                            if controls.canUseUltraDim || percent < 0.1 || percent > 1 {
+                                controls.setBrightness(percent)
+                            } else {
+                                controls.setBrightness(percent < 0.6 ? 0 : 1.1)
+                            }
                         }
                     ),
                     in: 0...1
                 )
                 .tint(accent)
+                .accessibilityLabel("Keyboard brightness")
+                .accessibilityValue(percentLabel(brightnessPercent))
 
                 Image(systemName: "sun.max.fill")
                     .font(.system(size: 12))
-                    .foregroundStyle(accent)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
 
             HStack {
                 Button {
                     adjustBrightness(by: -0.1)
                 } label: {
-                    Label("0.1", systemImage: "minus")
+                    Label("0.1%", systemImage: "minus")
                 }
+                .accessibilityLabel("Decrease brightness by 0.1 percentage points")
+                .disabled(brightnessPercent == 0)
 
                 Spacer()
 
                 Text("Fine adjustment")
                     .font(.system(size: 9.5, weight: .medium))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
 
                 Spacer()
 
                 Button {
                     adjustBrightness(by: 0.1)
                 } label: {
-                    Label("0.1", systemImage: "plus")
+                    Label("0.1%", systemImage: "plus")
                 }
+                .accessibilityLabel("Increase brightness by 0.1 percentage points")
+                .disabled(brightnessPercent == 100)
             }
             .font(.system(size: 10, weight: .semibold))
-            .buttonStyle(CompactControlButtonStyle())
+            .controlSize(.small)
         }
+        .disabled(!controls.canControlBrightness)
     }
 
     private var ultraDimSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeader(
                 title: "ULTRA-DIM RANGE",
-                subtitle: "Hidden PWM levels below the macOS minimum"
+                subtitle: "Below the macOS minimum"
             )
 
             HStack(spacing: 6) {
                 ForEach(ultraDimLevels, id: \.self) { level in
                     Button {
-                        setBrightness(level)
+                        controls.setBrightness(level)
                     } label: {
                         VStack(spacing: 5) {
                             Capsule()
@@ -199,11 +215,11 @@ struct BrightnessView: View {
                                     radius: 4
                                 )
 
-                            Text(String(format: "%.1f", level))
+                            Text(level.formatted(.number.precision(.fractionLength(1))))
                                 .font(.system(size: 9, weight: isSelected(level) ? .bold : .medium))
                                 .monospacedDigit()
                         }
-                        .foregroundStyle(isSelected(level) ? accent : .secondary)
+                        .foregroundStyle(isSelected(level) ? .primary : .secondary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 45)
                         .background(
@@ -219,25 +235,25 @@ struct BrightnessView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                    .help(String(format: "%.1f%% brightness", level))
+                    .accessibilityLabel(percentLabel(level))
+                    .accessibilityAddTraits(isSelected(level) ? [.isSelected] : [])
+                    .help(percentLabel(level))
                 }
             }
         }
         .padding(13)
         .background(cardBackground)
+        .disabled(!controls.canUseUltraDim)
     }
 
     private var standardSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(
-                title: "QUICK LEVELS",
-                subtitle: "Standard macOS brightness range"
-            )
+            sectionHeader(title: "QUICK LEVELS")
 
             HStack(spacing: 7) {
                 ForEach(standardPresets, id: \.label) { preset in
                     Button {
-                        setBrightness(preset.value)
+                        controls.setBrightness(preset.value)
                     } label: {
                         VStack(spacing: 6) {
                             Image(systemName: preset.icon)
@@ -253,71 +269,69 @@ struct BrightnessView: View {
                         selected: abs(brightnessPercent - preset.value) < 0.05,
                         accent: accent
                     ))
+                    .accessibilityLabel(preset.label)
+                    .accessibilityValue(percentLabel(preset.value))
+                    .accessibilityAddTraits(isSelected(preset.value) ? [.isSelected] : [])
                 }
             }
         }
         .padding(13)
         .background(cardBackground)
+        .disabled(!controls.canControlBrightness)
     }
 
     private var footer: some View {
-        HStack {
-            Toggle(
-                isOn: Binding(
-                    get: { isAutoBrightnessOn },
-                    set: { enabled in
-                        isAutoBrightnessOn = enabled
-                        KeyboardEngine.shared.setAutoBrightnessEnabled(enabled)
-                        if !enabled {
-                            updateHardware(brightnessPercent)
-                        }
-                    }
-                )
-            ) {
-                Label("macOS Auto Brightness", systemImage: "sensor.fill")
-                    .font(.system(size: 10.5, weight: .medium))
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 12) {
+                Toggle("Auto Brightness", isOn: Binding(
+                    get: { controls.isAutoBrightnessOn },
+                    set: controls.setAutoBrightness
+                ))
+                .disabled(!controls.canControlAutoBrightness)
+                .help("Use macOS automatic keyboard brightness")
+
+                Toggle("Launch at Login", isOn: Binding(
+                    get: { controls.launchAtLogin },
+                    set: controls.setLaunchAtLogin
+                ))
+
+                Spacer(minLength: 0)
+
+                Button {
+                    NSApplication.shared.terminate(nil)
+                } label: {
+                    Image(systemName: "power")
+                }
+                .accessibilityLabel("Quit DimKey")
+                .help("Quit DimKey")
             }
             .toggleStyle(.checkbox)
+            .controlSize(.small)
+            .font(.system(size: 11))
 
-            Toggle(
-                isOn: Binding(
-                    get: { launchAtLogin },
-                    set: updateLaunchAtLogin
-                )
-            ) {
-                Label("Launch at Login", systemImage: "arrow.clockwise.circle")
-                    .font(.system(size: 10.5, weight: .medium))
+            if let error = controls.launchAtLoginError ?? controls.launchAtLoginApproval {
+                Text(error)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
-            .toggleStyle(.checkbox)
-            .help(launchAtLoginError ?? "Open DimKey automatically when you log in")
-
-            Spacer()
-
-            Button {
-                NSApplication.shared.terminate(nil)
-            } label: {
-                Image(systemName: "power")
-                    .font(.system(size: 11, weight: .semibold))
-                    .frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("Quit DimKey")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
     }
 
-    private func sectionHeader(title: String, subtitle: String) -> some View {
+    private func sectionHeader(title: String, subtitle: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.system(size: 9.5, weight: .bold))
                 .tracking(0.8)
                 .foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
 
-            Text(subtitle)
-                .font(.system(size: 9.5))
-                .foregroundStyle(.tertiary)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -331,28 +345,22 @@ struct BrightnessView: View {
     }
 
     private var statusLabel: String {
+        if !controls.canControlBrightness { return "UNAVAILABLE" }
+        if controls.isAutoBrightnessOn { return "AUTO" }
         if brightnessPercent == 0 { return "OFF" }
         if brightnessPercent <= 1 { return "ULTRA DIM" }
         return "STANDARD"
     }
 
-    private var statusColor: Color {
-        if brightnessPercent == 0 { return .secondary }
-        if brightnessPercent <= 1 { return accent }
-        return .green
-    }
-
     private var levelDescription: String {
-        if brightnessPercent == 0 { return "Keyboard backlight is off" }
-        if brightnessPercent <= 1 { return "Sub-minimum PWM hold active" }
-        if brightnessPercent <= 10 { return "Low light mode" }
-        return "Standard backlight level"
+        if controls.isAutoBrightnessOn { return "Controlled by macOS" }
+        if brightnessPercent == 0 { return "Backlight off" }
+        if brightnessPercent <= 1 { return "Selected ultra-dim level" }
+        return "Keyboard brightness"
     }
 
-    private var displayValue: String {
-        brightnessPercent < 10
-            ? String(format: "%.1f", brightnessPercent)
-            : String(format: "%.0f", brightnessPercent)
+    private func percentLabel(_ percent: Double) -> String {
+        (percent / 100).formatted(.percent.precision(.fractionLength(1)))
     }
 
     private func ultraDimFill(for level: Double) -> LinearGradient {
@@ -380,33 +388,100 @@ struct BrightnessView: View {
     }
 
     private func adjustBrightness(by delta: Double) {
-        setBrightness(
-            max(0, min(100, ((brightnessPercent + delta) * 10).rounded() / 10))
-        )
+        var percent = max(0, min(100, ((brightnessPercent + delta) * 10).rounded() / 10))
+        if !controls.canUseUltraDim, percent > 0, percent <= 1 {
+            percent = delta > 0 ? 1.1 : 0
+        }
+        controls.setBrightness(percent)
+    }
+}
+
+final class BrightnessControls: ObservableObject {
+    @Published private var isLidClosed = false
+    @Published private(set) var brightnessPercent = 0.0
+    @Published private(set) var isAutoBrightnessOn = false
+    @Published private(set) var launchAtLogin = false
+    @Published private(set) var brightnessError: String?
+    @Published private(set) var launchAtLoginError: String?
+    @Published private(set) var launchAtLoginApproval: String?
+
+    private let engine = KeyboardEngine.shared
+
+    var canControlBrightness: Bool { !isLidClosed && engine.canControlBrightness }
+    var canUseUltraDim: Bool { !isLidClosed && engine.canUseUltraDim }
+    var canControlAutoBrightness: Bool { !isLidClosed && engine.canControlAutoBrightness }
+
+    var availabilityMessage: String? {
+        if isLidClosed {
+            return "Open your MacBook to control its built-in keyboard backlight."
+        }
+        if !canControlBrightness {
+            return "DimKey couldn’t find a supported built-in keyboard backlight."
+        }
+        if !canUseUltraDim {
+            return "Ultra-dim is unavailable on this Mac. Standard levels are still available."
+        }
+        return nil
     }
 
-    private func setBrightness(_ percent: Double) {
-        brightnessPercent = percent
-        updateHardware(percent)
+    init() {
+        engine.onUltraDimFailure = { [weak self] in
+            guard let self else { return }
+            self.refreshBrightness()
+            if !self.isLidClosed {
+                self.brightnessError = "DimKey couldn’t hold that ultra-dim level. Try another level."
+            }
+        }
     }
 
-    private func updateHardware(_ percent: Double) {
-        isAutoBrightnessOn = false
-        KeyboardEngine.shared.setBrightness(Float(percent / 100), disableAuto: true)
-    }
-
-    private func readCurrentHardware() {
-        let rawPercent = Double(KeyboardEngine.shared.getBrightness() * 100)
-        brightnessPercent = (rawPercent * 10).rounded() / 10
-        isAutoBrightnessOn = KeyboardEngine.shared.isAutoBrightnessEnabled()
+    func refresh() {
+        refreshBrightness()
         refreshLaunchAtLogin()
     }
 
-    private func refreshLaunchAtLogin() {
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+    func setBrightness(_ percent: Double) {
+        if engine.setBrightness(Float(percent / 100)) {
+            brightnessPercent = percent
+            isAutoBrightnessOn = engine.isAutoBrightnessEnabled()
+            brightnessError = nil
+        } else {
+            refreshBrightness()
+            if !isLidClosed {
+                brightnessError = "DimKey couldn’t set that brightness level."
+            }
+        }
     }
 
-    private func updateLaunchAtLogin(_ enabled: Bool) {
+    func setAutoBrightness(_ enabled: Bool) {
+        let success = engine.setAutoBrightnessEnabled(enabled)
+        refreshBrightness()
+        brightnessError = success ? nil : "DimKey couldn’t change automatic brightness."
+    }
+
+    private func refreshBrightness() {
+        let lidClosed = engine.isLidClosed
+        if lidClosed != isLidClosed {
+            isLidClosed = lidClosed
+            brightnessError = nil
+        }
+        if lidClosed {
+            engine.stop()
+        }
+
+        let level = Double(engine.getBrightness())
+        brightnessPercent = (max(0, min(1, level)) * 1_000).rounded() / 10
+        isAutoBrightnessOn = engine.isAutoBrightnessEnabled()
+    }
+
+    private func refreshLaunchAtLogin() {
+        let status = SMAppService.mainApp.status
+        launchAtLogin = status == .enabled || status == .requiresApproval
+        launchAtLoginApproval = status == .requiresApproval
+            ? "Allow DimKey in System Settings → General → Login Items."
+            : nil
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
         do {
             if enabled {
                 try SMAppService.mainApp.register()
@@ -415,24 +490,10 @@ struct BrightnessView: View {
             }
             launchAtLoginError = nil
         } catch {
-            launchAtLoginError = error.localizedDescription
+            launchAtLoginError = "Couldn’t change Launch at Login. Check System Settings → General → Login Items."
         }
 
         refreshLaunchAtLogin()
-    }
-}
-
-private struct CompactControlButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .labelStyle(.titleAndIcon)
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(
-                Capsule()
-                    .fill(Color.primary.opacity(configuration.isPressed ? 0.12 : 0.06))
-            )
-            .foregroundStyle(.secondary)
     }
 }
 
@@ -442,7 +503,7 @@ private struct StandardPresetButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(selected ? accent : .secondary)
+            .foregroundStyle(selected ? .primary : .secondary)
             .background(
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .fill(
