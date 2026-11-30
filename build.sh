@@ -4,7 +4,7 @@ set -euo pipefail
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 BUILD_DIR="$SRC_DIR/build"
 APP_NAME="DimKey.app"
-APP_BUNDLE="$BUILD_DIR/$APP_NAME"
+FINAL_BUNDLE="$BUILD_DIR/$APP_NAME"
 CACHE_DIR="$SRC_DIR/swift_cache"
 SIGN_IDENTITY="${DIMKEY_SIGN_IDENTITY:--}"
 
@@ -19,8 +19,30 @@ if ! xcrun --find swiftc >/dev/null 2>&1; then
 fi
 
 echo "==> Creating build directory..."
-mkdir -p "$BUILD_DIR"
-mkdir -p "$CACHE_DIR"
+mkdir -p "$BUILD_DIR" "$CACHE_DIR"
+STAGING_DIR="$(mktemp -d "$BUILD_DIR/.dimkey-build.XXXXXXXX")"
+APP_BUNDLE="$STAGING_DIR/$APP_NAME"
+PREVIOUS_BUNDLE="$STAGING_DIR/previous.app"
+PUBLISH_LOCK="$BUILD_DIR/.dimkey-publish"
+publishing=false
+
+cleanup() {
+    if "$publishing"; then
+        if [[ -d "$PREVIOUS_BUNDLE" && ! -e "$FINAL_BUNDLE" ]]; then
+            if ! mv "$PREVIOUS_BUNDLE" "$FINAL_BUNDLE"; then
+                echo "Previous build preserved at $PREVIOUS_BUNDLE" >&2
+                rmdir "$PUBLISH_LOCK"
+                return
+            fi
+        fi
+        rmdir "$PUBLISH_LOCK"
+    fi
+    rm -rf "$STAGING_DIR"
+}
+
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 mkdir -p "$APP_BUNDLE/Contents/MacOS"
 mkdir -p "$APP_BUNDLE/Contents/Resources"
 
@@ -81,4 +103,14 @@ fi
 codesign --verify --strict "$APP_BUNDLE"
 plutil -lint "$APP_BUNDLE/Contents/Info.plist"
 
-echo "==> Build successful! App available at: $APP_BUNDLE"
+if ! mkdir "$PUBLISH_LOCK"; then
+    echo "Another build is publishing to $BUILD_DIR. Retry after it finishes." >&2
+    exit 1
+fi
+publishing=true
+if [[ -e "$FINAL_BUNDLE" ]]; then
+    mv "$FINAL_BUNDLE" "$PREVIOUS_BUNDLE"
+fi
+mv "$APP_BUNDLE" "$FINAL_BUNDLE"
+
+echo "==> Build successful! App available at: $FINAL_BUNDLE"
