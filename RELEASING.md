@@ -33,15 +33,11 @@ xcrun stapler validate build/DimKey.app
 codesign --verify --strict build/DimKey.app
 spctl --assess --type execute --verbose build/DimKey.app
 
-version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' build/DimKey.app/Contents/Info.plist)
-archive="DimKey-${version}-arm64.zip"
-(
-    cd build
-    ditto -c -k --keepParent DimKey.app "$archive"
-    shasum -a 256 "$archive" > "$archive.sha256"
-)
+./package.sh
 ```
 
 Create a draft GitHub Release with a matching tag (for example, `v1.0`). Attach the versioned ZIP and SHA-256 checksum, and list the macOS versions and Mac models tested. Download the ZIP on a test Mac and verify first launch through Finder before publishing. Once a public download is available, link to it from the README.
 
 Running `./build.sh` without a Developer ID identity creates an ad hoc signature for local testing. Source builds remain available to users while a notarized download is being prepared.
+
+Use `./package.sh --preview` to produce a clearly labeled local-testing ZIP and checksum. The default packaging command requires a stapled notarization ticket.

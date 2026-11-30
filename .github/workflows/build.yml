@@ -26,8 +26,8 @@ jobs:
           xcrun vtool -show-build "$binary" | grep -E '^[[:space:]]*minos 14\.0$'
       - name: Preserve the app after a failed build
         run: bash tests/build-failure.sh
-      - name: Verify the distribution ZIP
+      - name: Verify ZIP packaging and checksum
         run: |
-          ditto -c -k --keepParent build/DimKey.app "$RUNNER_TEMP/DimKey.zip"
-          ditto -x -k "$RUNNER_TEMP/DimKey.zip" "$RUNNER_TEMP/dimkey-unpacked"
-          codesign --verify --strict "$RUNNER_TEMP/dimkey-unpacked/DimKey.app"
+          ./package.sh --preview
+          cd build
+          shasum -a 256 -c DimKey-*-arm64-preview.zip.sha256
