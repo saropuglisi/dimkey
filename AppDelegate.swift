@@ -9,8 +9,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private let controls = BrightnessControls()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Keep the window accessible from the Dock if the menu bar item is hidden.
-        NSApp.setActivationPolicy(.regular)
+        // A menu bar utility should stay out of the app switcher.
+        NSApp.setActivationPolicy(.accessory)
         configureMainMenu()
 
         let workspaceNotifications = NSWorkspace.shared.notificationCenter
@@ -25,14 +25,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Setup Popover
         let popover = NSPopover()
-        popover.contentSize = NSSize(width: 360, height: 500)
+        popover.contentSize = NSSize(width: 360, height: 420)
         popover.behavior = .transient
         popover.animates = true
         popover.contentViewController = NSHostingController(rootView: BrightnessView(controls: controls))
         self.popover = popover
 
         let mainWindow = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 360, height: 500),
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 420),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false

@@ -1,14 +1,14 @@
 # DimKey
 
-Dim your MacBook keyboard backlight below the macOS minimum.
+Control your MacBook keyboard backlight from the menu bar.
 
-DimKey is a free, open-source macOS utility for working in low light. It adds ten ultra-dim presets below the lowest standard setting, alongside a brightness slider, fine adjustments, and an option to launch at login.
+DimKey is a free, open-source macOS utility for working in low light. It provides a brightness slider, quick levels, fine adjustments, and an option to launch at login.
 
 ## Compatibility
 
-DimKey is experimental. It targets **Apple Silicon MacBooks with a built-in backlit keyboard** and requires **macOS 14 Sonoma or later**. Availability depends on the Mac model and macOS version. Ultra-dim relies on keyboard PWM feedback, which DimKey may be unable to read on some systems.
+DimKey is experimental. It targets **Apple Silicon MacBooks with a built-in backlit keyboard** and requires **macOS 14 Sonoma or later**. Availability depends on the Mac model and macOS version.
 
-DimKey uses Apple's private CoreBrightness framework and the `kbd-backlight` IOKit service. A macOS update can change how either one behaves.
+DimKey uses Apple's private CoreBrightness framework. A macOS update can change how it behaves.
 
 ## Build and run
 
@@ -25,19 +25,16 @@ DimKey uses only the macOS SDK. To keep it available between builds, move the ap
 
 ## Use DimKey
 
-- Open DimKey from the Dock or choose **Dim** in the menu bar. Use the slider or **−/+** controls to adjust brightness. Choose **Off** to turn the backlight off.
-- Choose **0.1–1.0** under **Ultra-Dim Range**. Allow a few seconds for the backlight to settle. These percentages identify presets. They are estimates of brightness, and the visible effect varies by keyboard.
+- Choose **Dim** in the menu bar. Use the slider or **−/+** controls to adjust standard brightness. **DimKey Min (0.1%)** is one special, selectable level below the standard macOS minimum; it is deliberately the only such level because the intermediate values are not visually distinct. Choose **Off** to turn the backlight off.
 - Select **Auto Brightness** to return keyboard brightness control to macOS. A manual adjustment turns macOS keyboard auto brightness off. This system setting persists until you enable it again.
-
-Ultra-dim holds a point in the keyboard's hardware fade using PWM feedback. The keyboard can pulse briefly or fluctuate at the lowest settings. If the pulsing bothers you, switch to a standard level or turn the backlight off.
 
 ### Troubleshooting
 
 - **MacBook lid is closed.** Open the lid to use the built-in keyboard backlight.
 - **Swift reports a duplicate `SwiftBridging` module.** Reinstall the Command Line Tools or select a clean Xcode toolchain.
-- **Ultra-dim is unavailable.** Try the standard levels. If those also fail on your Apple Silicon MacBook, report your model and macOS version.
-- **Brightness changes after sleep.** DimKey stops ultra-dim when the Mac sleeps and reads the current brightness when it wakes. Select a preset again to resume ultra-dim.
-- **The menu bar item is hidden.** Look for the keyboard icon and **Dim**, or click DimKey in the Dock to reopen its window.
+- **DimKey Min is unavailable.** Use the standard levels. The 0.1% level requires keyboard PWM feedback that is not exposed on every MacBook.
+- **Brightness changes after sleep.** DimKey reads the current brightness when the Mac wakes. Select a level again if needed.
+- **The menu bar item is hidden.** Look for the keyboard icon and **Dim** in the menu bar. DimKey does not appear in the Dock or the Cmd-Tab switcher.
 - **Launch at Login needs approval.** Open **System Settings → General → Login Items** and check DimKey's entry. To uninstall, disable **Launch at Login**, quit DimKey, and move the app to the Trash.
 
 ## Contribute

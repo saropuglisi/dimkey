@@ -8,9 +8,9 @@ struct BrightnessView: View {
     private var brightnessPercent: Double { controls.brightnessPercent }
 
     private let accent = Color(red: 0.20, green: 0.72, blue: 1.0)
-    private let ultraDimLevels = Array(1...10).map { Double($0) / 10.0 }
+    private let macOSMinimumBrightnessPercent = 2.2
     private let standardPresets: [(label: String, icon: String, value: Double)] = [
-        ("Night", "moon.fill", 3),
+        ("DimKey Min", "moon.stars.fill", 0.1),
         ("Low", "sun.min.fill", 10),
         ("Medium", "sun.max.fill", 35),
         ("Full", "sun.max.circle.fill", 100)
@@ -37,7 +37,6 @@ struct BrightnessView: View {
                         brightnessHero
                     }
                     brightnessSlider
-                    ultraDimSection
                     standardSection
                 }
                 .padding(.horizontal, 18)
@@ -47,7 +46,7 @@ struct BrightnessView: View {
             Divider().opacity(0.55)
             footer
         }
-        .frame(width: 360, height: 500)
+        .frame(width: 360, height: 420)
         .background(.ultraThinMaterial)
         .onAppear(perform: controls.refresh)
     }
@@ -141,12 +140,7 @@ struct BrightnessView: View {
                     value: Binding(
                         get: { percentToSlider(brightnessPercent) },
                         set: { sliderValue in
-                            let percent = sliderToPercent(sliderValue)
-                            if controls.canUseUltraDim || percent < 0.1 || percent > 1 {
-                                controls.setBrightness(percent)
-                            } else {
-                                controls.setBrightness(percent < 0.6 ? 0 : 1.1)
-                            }
+                            controls.setBrightness(standardBrightness(sliderToPercent(sliderValue)))
                         }
                     ),
                     in: 0...1
@@ -163,11 +157,11 @@ struct BrightnessView: View {
 
             HStack {
                 Button {
-                    adjustBrightness(by: -0.1)
+                    adjustBrightness(by: -1)
                 } label: {
-                    Label("0.1%", systemImage: "minus")
+                    Label("1%", systemImage: "minus")
                 }
-                .accessibilityLabel("Decrease brightness by 0.1 percentage points")
+                .accessibilityLabel("Decrease brightness by 1 percentage point")
                 .disabled(brightnessPercent == 0)
 
                 Spacer()
@@ -182,71 +176,17 @@ struct BrightnessView: View {
                 Spacer()
 
                 Button {
-                    adjustBrightness(by: 0.1)
+                    adjustBrightness(by: 1)
                 } label: {
-                    Label("0.1%", systemImage: "plus")
+                    Label("1%", systemImage: "plus")
                 }
-                .accessibilityLabel("Increase brightness by 0.1 percentage points")
+                .accessibilityLabel("Increase brightness by 1 percentage point")
                 .disabled(brightnessPercent == 100)
             }
             .font(.system(size: 10, weight: .semibold))
             .controlSize(.small)
         }
         .disabled(!controls.canControlBrightness)
-    }
-
-    private var ultraDimSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(
-                title: "ULTRA-DIM RANGE",
-                subtitle: "Below the macOS minimum"
-            )
-
-            HStack(spacing: 6) {
-                ForEach(ultraDimLevels, id: \.self) { level in
-                    Button {
-                        controls.setBrightness(level)
-                    } label: {
-                        VStack(spacing: 5) {
-                            Capsule()
-                                .fill(
-                                    ultraDimFill(for: level)
-                                )
-                                .frame(width: 18, height: 4 + level * 0.8)
-                                .shadow(
-                                    color: isSelected(level) ? accent.opacity(0.7) : .clear,
-                                    radius: 4
-                                )
-
-                            Text(level.formatted(.number.precision(.fractionLength(1))))
-                                .font(.system(size: 9, weight: isSelected(level) ? .bold : .medium))
-                                .monospacedDigit()
-                        }
-                        .foregroundStyle(isSelected(level) ? .primary : .secondary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 45)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(isSelected(level) ? accent.opacity(0.12) : Color.primary.opacity(0.045))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .stroke(
-                                            isSelected(level) ? accent.opacity(0.32) : Color.primary.opacity(0.06),
-                                            lineWidth: 0.5
-                                        )
-                                )
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(percentLabel(level))
-                    .accessibilityAddTraits(isSelected(level) ? [.isSelected] : [])
-                    .help(percentLabel(level))
-                }
-            }
-        }
-        .padding(13)
-        .background(cardBackground)
-        .disabled(!controls.canUseUltraDim)
     }
 
     private var standardSection: some View {
@@ -275,6 +215,7 @@ struct BrightnessView: View {
                     .accessibilityLabel(preset.label)
                     .accessibilityValue(percentLabel(preset.value))
                     .accessibilityAddTraits(isSelected(preset.value) ? [.isSelected] : [])
+                    .disabled(preset.value == 0.1 && !controls.canUseDimKeyMinimum)
                 }
             }
         }
@@ -351,29 +292,17 @@ struct BrightnessView: View {
         if !controls.canControlBrightness { return "UNAVAILABLE" }
         if controls.isAutoBrightnessOn { return "AUTO" }
         if brightnessPercent == 0 { return "OFF" }
-        if brightnessPercent <= 1 { return "ULTRA DIM" }
         return "STANDARD"
     }
 
     private var levelDescription: String {
         if controls.isAutoBrightnessOn { return "Controlled by macOS" }
         if brightnessPercent == 0 { return "Backlight off" }
-        if brightnessPercent <= 1 { return "Selected ultra-dim level" }
         return "Keyboard brightness"
     }
 
     private func percentLabel(_ percent: Double) -> String {
         (percent / 100).formatted(.percent.precision(.fractionLength(1)))
-    }
-
-    private func ultraDimFill(for level: Double) -> LinearGradient {
-        LinearGradient(
-            colors: isSelected(level)
-                ? [accent.opacity(0.65), accent]
-                : [Color.secondary.opacity(0.25), Color.secondary.opacity(0.5)],
-            startPoint: .leading,
-            endPoint: .trailing
-        )
     }
 
     private func isSelected(_ value: Double) -> Bool {
@@ -390,12 +319,14 @@ struct BrightnessView: View {
         return (pow(sliderValue, 4) * 1_000).rounded() / 10
     }
 
+    private func standardBrightness(_ percent: Double) -> Double {
+        guard percent > 0 else { return 0 }
+        return max(macOSMinimumBrightnessPercent, percent)
+    }
+
     private func adjustBrightness(by delta: Double) {
-        var percent = max(0, min(100, ((brightnessPercent + delta) * 10).rounded() / 10))
-        if !controls.canUseUltraDim, percent > 0, percent <= 1 {
-            percent = delta > 0 ? 1.1 : 0
-        }
-        controls.setBrightness(percent)
+        let percent = max(0, min(100, brightnessPercent + delta))
+        controls.setBrightness(standardBrightness(percent))
     }
 }
 
@@ -411,7 +342,7 @@ final class BrightnessControls: ObservableObject {
     private let engine = KeyboardEngine.shared
 
     var canControlBrightness: Bool { !isLidClosed && engine.canControlBrightness }
-    var canUseUltraDim: Bool { !isLidClosed && engine.canUseUltraDim }
+    var canUseDimKeyMinimum: Bool { !isLidClosed && engine.canUseDimKeyMinimum }
     var canControlAutoBrightness: Bool { !isLidClosed && engine.canControlAutoBrightness }
 
     var availabilityMessage: String? {
@@ -421,20 +352,7 @@ final class BrightnessControls: ObservableObject {
         if !canControlBrightness {
             return "DimKey couldn’t find a supported built-in keyboard backlight."
         }
-        if !canUseUltraDim {
-            return "Ultra-dim is unavailable on this Mac. Standard levels are still available."
-        }
         return nil
-    }
-
-    init() {
-        engine.onUltraDimFailure = { [weak self] in
-            guard let self else { return }
-            self.refreshBrightness()
-            if !self.isLidClosed {
-                self.brightnessError = "DimKey couldn’t hold that ultra-dim level. Try another level."
-            }
-        }
     }
 
     func refresh() {
