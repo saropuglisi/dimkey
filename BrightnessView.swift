@@ -172,9 +172,12 @@ struct BrightnessView: View {
 
                 Spacer()
 
-                Text("Fine adjustment")
-                    .font(.system(size: 9.5, weight: .medium))
-                    .foregroundStyle(.secondary)
+                Button("Off") {
+                    controls.setBrightness(0)
+                }
+                .accessibilityLabel("Turn keyboard backlight off")
+                .help("Turn the keyboard backlight off")
+                .disabled(brightnessPercent == 0 && !controls.isAutoBrightnessOn)
 
                 Spacer()
 

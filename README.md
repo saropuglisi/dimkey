@@ -25,7 +25,7 @@ DimKey uses only the macOS SDK. To keep it available between builds, move the ap
 
 ## Use DimKey
 
-- Open DimKey from the Dock or choose **Dim** in the menu bar. Use the slider or **−/+** controls to adjust brightness.
+- Open DimKey from the Dock or choose **Dim** in the menu bar. Use the slider or **−/+** controls to adjust brightness. Choose **Off** to turn the backlight off.
 - Choose **0.1–1.0** under **Ultra-Dim Range**. Allow a few seconds for the backlight to settle. These percentages identify presets. They are estimates of brightness, and the visible effect varies by keyboard.
 - Select **Auto Brightness** to return keyboard brightness control to macOS. A manual adjustment turns macOS keyboard auto brightness off. This system setting persists until you enable it again.
 
