@@ -13,6 +13,7 @@ final class KeyboardEngine {
 
     var onUltraDimFailure: (() -> Void)?
 
+    private var brightnessBeforeUltraDim: (level: Float, automatic: Bool)?
     private var precisionTimer: DispatchSourceTimer?
     private var reversalWorkItem: DispatchWorkItem?
     private var controllerGeneration: UInt64 = 0
@@ -129,6 +130,7 @@ final class KeyboardEngine {
     }
 
     func stop() {
+        brightnessBeforeUltraDim = nil
         cancelSubminimumController()
         setIdleDimmingSuspended(false)
     }
@@ -192,15 +194,26 @@ final class KeyboardEngine {
         let clampedLevel = max(0, min(1, level))
         let isUltraDim = clampedLevel > 0 && clampedLevel <= 0.01
         guard !isUltraDim || canUseUltraDim else { return false }
-        guard !isAutoBrightnessEnabled() || setAutoBrightnessEnabled(false) else { return false }
+        let wasAutomatic = isAutoBrightnessEnabled()
+        let previousLevel = getBrightness()
+        guard !wasAutomatic || setAutoBrightnessEnabled(false) else { return false }
 
         if isUltraDim {
             let step = max(1, min(10, Int((clampedLevel * 1_000).rounded())))
+            if brightnessBeforeUltraDim == nil {
+                brightnessBeforeUltraDim = (previousLevel, wasAutomatic)
+            }
             return startSubminimumController(step: step)
         }
 
+        guard setCoreBrightness(clampedLevel, fadeSpeed: levelChangeFadeSpeed) else {
+            if wasAutomatic {
+                setAutoBrightnessEnabled(true)
+            }
+            return false
+        }
         stop()
-        return setCoreBrightness(clampedLevel, fadeSpeed: levelChangeFadeSpeed)
+        return true
     }
 
     @discardableResult
@@ -250,7 +263,7 @@ final class KeyboardEngine {
         // Reset the firmware's transition before entering the hidden PWM range.
         guard setCoreBrightness(macOSMinimum, fadeSpeed: levelChangeFadeSpeed),
               setCoreBrightness(0, fadeSpeed: levelChangeFadeSpeed) else {
-            stop()
+            recoverFromUltraDimFailure()
             return false
         }
 
@@ -262,8 +275,21 @@ final class KeyboardEngine {
         return true
     }
 
-    private func failUltraDim() {
+    private func recoverFromUltraDimFailure() {
+        let previous = brightnessBeforeUltraDim
         stop()
+        guard let previous else { return }
+
+        if previous.automatic, setAutoBrightnessEnabled(true) {
+            return
+        }
+        if !isLidClosed {
+            setCoreBrightness(min(1, previous.level), fadeSpeed: levelChangeFadeSpeed)
+        }
+    }
+
+    private func failUltraDim() {
+        recoverFromUltraDimFailure()
         onUltraDimFailure?()
     }
 
