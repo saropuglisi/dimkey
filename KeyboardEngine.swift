@@ -179,8 +179,8 @@ final class KeyboardEngine {
                 let methodIMP = client.method(for: getBrightnessSel)
                 let fn = unsafeBitCast(methodIMP, to: GetBrightnessFunc.self)
                 let val = fn(client, getBrightnessSel, kbID)
-                if val >= 0 {
-                    return val
+                if val.isFinite, val >= 0 {
+                    return min(val, 1)
                 }
             }
         }
@@ -195,13 +195,13 @@ final class KeyboardEngine {
         let isUltraDim = clampedLevel > 0 && clampedLevel <= 0.01
         guard !isUltraDim || canUseUltraDim else { return false }
         let wasAutomatic = isAutoBrightnessEnabled()
-        let previousLevel = getBrightness()
+        let startingLevel = isUltraDim && brightnessBeforeUltraDim == nil ? getBrightness() : nil
         guard !wasAutomatic || setAutoBrightnessEnabled(false) else { return false }
 
         if isUltraDim {
             let step = max(1, min(10, Int((clampedLevel * 1_000).rounded())))
-            if brightnessBeforeUltraDim == nil {
-                brightnessBeforeUltraDim = (previousLevel, wasAutomatic)
+            if let startingLevel {
+                brightnessBeforeUltraDim = (startingLevel, wasAutomatic)
             }
             return startSubminimumController(step: step)
         }
@@ -307,10 +307,11 @@ final class KeyboardEngine {
         timer.setEventHandler { [weak self] in
             guard let self, self.controllerGeneration == generation else { return }
 
+            guard DispatchTime.now() < timeout else {
+                self.failUltraDim()
+                return
+            }
             guard let highPeriod = self.readHighPeriod(), highPeriod >= self.targetPWM else {
-                if DispatchTime.now() >= timeout {
-                    self.failUltraDim()
-                }
                 return
             }
 
@@ -385,10 +386,11 @@ final class KeyboardEngine {
                 "high-period" as CFString,
                 kCFAllocatorDefault,
                 0
-              )?.takeRetainedValue() as? NSNumber else {
+              )?.takeRetainedValue() as? NSNumber,
+              let ticks = UInt32(exactly: value.doubleValue) else {
             return nil
         }
-        return value.intValue
+        return Int(ticks)
     }
 
     private func cancelSubminimumController() {
