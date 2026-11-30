@@ -13,6 +13,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         configureMainMenu()
 
+        let workspaceNotifications = NSWorkspace.shared.notificationCenter
+        workspaceNotifications.addObserver(
+            self, selector: #selector(workspaceWillSleep(_:)),
+            name: NSWorkspace.willSleepNotification, object: nil
+        )
+        workspaceNotifications.addObserver(
+            self, selector: #selector(workspaceDidWake(_:)),
+            name: NSWorkspace.didWakeNotification, object: nil
+        )
+
         // Setup Popover
         let popover = NSPopover()
         popover.contentSize = NSSize(width: 360, height: 500)
@@ -95,6 +105,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showPopover(_ button: NSStatusBarButton) {
+        controls.refresh()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }
@@ -112,7 +123,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         controls.refresh()
     }
 
+    @objc private func workspaceWillSleep(_ notification: Notification) {
+        KeyboardEngine.shared.stop()
+    }
+
+    @objc private func workspaceDidWake(_ notification: Notification) {
+        controls.refresh()
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
         KeyboardEngine.shared.stop()
     }
 }

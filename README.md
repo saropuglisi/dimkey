@@ -36,7 +36,7 @@ Ultra-dim holds a point in the keyboard's hardware fade using PWM feedback. The 
 - **MacBook lid is closed.** Open the lid to use the built-in keyboard backlight.
 - **Swift reports a duplicate `SwiftBridging` module.** Reinstall the Command Line Tools or select a clean Xcode toolchain.
 - **Ultra-dim is unavailable.** Try the standard levels. If those also fail on your Apple Silicon MacBook, report your model and macOS version.
-- **Brightness changes after sleep or after using system brightness controls.** Reopen DimKey and select the level again.
+- **Brightness changes after sleep.** DimKey stops ultra-dim when the Mac sleeps and reads the current brightness when it wakes. Select a preset again to resume ultra-dim.
 - **The menu bar item is hidden.** Look for the keyboard icon and **Dim**, or click DimKey in the Dock to reopen its window.
 - **Launch at Login needs approval.** Open **System Settings → General → Login Items** and check DimKey's entry. To uninstall, disable **Launch at Login**, quit DimKey, and move the app to the Trash.
 

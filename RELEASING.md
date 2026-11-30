@@ -9,6 +9,7 @@ Record the Mac model and macOS version for each hardware check:
 - Open the app and confirm the window and menu bar controls show the same selection.
 - Try off, a standard level, and several ultra-dim presets. Check that the keyboard responds and that the lowest presets look dimmer than the lowest standard setting.
 - Switch out of ultra-dim using a standard level, Auto Brightness, or Quit. Confirm that DimKey stops holding the ultra-dim level.
+- Put the Mac to sleep during ultra-dim. After waking, confirm the displayed brightness reflects macOS and select an ultra-dim preset again.
 - Close the window, then reopen it from the Dock. Test both surfaces with the keyboard.
 - Move the bundle to Applications and test enabling and disabling Launch at Login. Sign out and back in to verify startup.
 - Try a Mac or VM with no supported keyboard. Confirm that DimKey opens and explains the unavailable controls.
