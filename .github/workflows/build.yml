@@ -24,3 +24,10 @@ jobs:
           binary=build/DimKey.app/Contents/MacOS/DimKey
           test "$(lipo -archs "$binary")" = arm64
           xcrun vtool -show-build "$binary" | grep -E '^[[:space:]]*minos 14\.0$'
+      - name: Preserve the app after a failed build
+        run: bash tests/build-failure.sh
+      - name: Verify the distribution ZIP
+        run: |
+          ditto -c -k --keepParent build/DimKey.app "$RUNNER_TEMP/DimKey.zip"
+          ditto -x -k "$RUNNER_TEMP/DimKey.zip" "$RUNNER_TEMP/dimkey-unpacked"
+          codesign --verify --strict "$RUNNER_TEMP/dimkey-unpacked/DimKey.app"
